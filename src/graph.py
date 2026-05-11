@@ -103,11 +103,18 @@ class DominanceGraph:
         1-D array of antisymmetric edge weights; ``weights[k] = w(i, j)``
         with the convention that positive means ``vertices[i]`` dominates
         ``vertices[j]``.
+    edge_mass : numpy.ndarray
+        1-D array of nonnegative edge "evidence weights" (total overlap
+        minutes used to build the edge). Drives the weighted HodgeRank
+        solve in ``hodge.decompose``; higher edge mass means the
+        least-squares fit pays more attention to that edge. Defaults to
+        all-ones if not supplied.
     """
 
     vertices: tuple[str, ...]
     edges: tuple[tuple[int, int], ...]
     weights: np.ndarray
+    edge_mass: np.ndarray | None = None
 
     @property
     def n_vertices(self) -> int:
@@ -116,6 +123,13 @@ class DominanceGraph:
     @property
     def n_edges(self) -> int:
         return len(self.edges)
+
+    @property
+    def mass(self) -> np.ndarray:
+        """Edge mass, falling back to ones if no mass was specified."""
+        if self.edge_mass is None:
+            return np.ones(self.n_edges, dtype=float)
+        return np.asarray(self.edge_mass, dtype=float)
 
     def vertex_index(self, player_id: str) -> int:
         return self.vertices.index(player_id)
@@ -273,6 +287,7 @@ def build_graph(
     )
     edges: list[tuple[int, int]] = []
     weights: list[float] = []
+    masses: list[float] = []
 
     # First pass: direct edges. Track which pairs were covered so the chained
     # pass can fill in the rest.
@@ -285,6 +300,7 @@ def build_graph(
             if not np.isnan(w) and mass > 0:
                 edges.append((i, j))
                 weights.append(w)
+                masses.append(mass)
                 covered.add((i, j))
 
     if allow_chaining:
@@ -309,11 +325,13 @@ def build_graph(
                 if not np.isnan(w) and mass > 0:
                     edges.append((i, j))
                     weights.append(w)
+                    masses.append(mass)
 
     return DominanceGraph(
         vertices=vertices,
         edges=tuple(edges),
         weights=np.asarray(weights, dtype=float),
+        edge_mass=np.asarray(masses, dtype=float),
     )
 
 
