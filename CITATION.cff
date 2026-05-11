@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+title: "hodge-goat: discrete Hodge decomposition of the NBA all-time GOAT debate"
+message: "If you use this software, please cite the accompanying Mathematics Magazine article."
+type: software
+authors:
+  - family-names: Warioba
+    given-names: Chisondi
+    orcid: "https://orcid.org/0000-0002-4266-2673"
+repository-code: "https://github.com/csw-research/hodge-goat"
+license: MIT
+version: "0.1.0"
+doi: "10.0000/placeholder.hodge-goat"
+preferred-citation:
+  type: article
+  title: "The Hodge-Helmholtz GOAT: peak, career, and the irreducible part of the NBA debate"
+  authors:
+    - family-names: Warioba
+      given-names: Chisondi
+      orcid: "https://orcid.org/0000-0002-4266-2673"
+  journal: "Mathematics Magazine"
+  year: 2026
+  doi: "10.0000/placeholder.mathmag"
