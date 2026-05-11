@@ -168,7 +168,7 @@ def _extract_table_by_id(html: str, table_id: str) -> pd.DataFrame | None:
     return df
 
 
-_NAME_DATA_STATS: tuple[str, ...] = ("name_display", "player")
+_NAME_DATA_STATS: tuple[str, ...] = ("name_display", "player", "name_full")
 
 
 def _extract_player_id(html: str, table_id: str) -> pd.Series:
@@ -217,16 +217,23 @@ def _extract_player_id(html: str, table_id: str) -> pd.Series:
 # ----------------------------------------------------------------------------
 # Season-page URL builders
 # ----------------------------------------------------------------------------
+BAA_LAST_SEASON: int = 1949  # 1946-47 to 1948-49 were the Basketball Association of America.
+
+
+def _league_code(season_end: int) -> str:
+    return "BAA" if season_end <= BAA_LAST_SEASON else "NBA"
+
+
 def totals_url(season_end: int) -> str:
-    return f"{BBR_BASE_URL}/leagues/NBA_{season_end}_totals.html"
+    return f"{BBR_BASE_URL}/leagues/{_league_code(season_end)}_{season_end}_totals.html"
 
 
 def per_game_url(season_end: int) -> str:
-    return f"{BBR_BASE_URL}/leagues/NBA_{season_end}_per_game.html"
+    return f"{BBR_BASE_URL}/leagues/{_league_code(season_end)}_{season_end}_per_game.html"
 
 
 def advanced_url(season_end: int) -> str:
-    return f"{BBR_BASE_URL}/leagues/NBA_{season_end}_advanced.html"
+    return f"{BBR_BASE_URL}/leagues/{_league_code(season_end)}_{season_end}_advanced.html"
 
 
 # ----------------------------------------------------------------------------

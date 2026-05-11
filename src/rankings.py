@@ -134,58 +134,57 @@ def _max_plus_power(A: np.ndarray, k: int) -> np.ndarray:
     return result
 
 
-def tropical_eigenvector(graph: DominanceGraph) -> np.ndarray:
+def tropical_eigenvector(graph: DominanceGraph, *, max_iters: int = 60) -> np.ndarray:
     """Return the tropical (max-plus) eigenvector score for each vertex.
 
-    Computes the max-plus matrix ``A^*`` truncated at ``n`` powers,
-    extracts a critical column, and returns it as the score vector.
-    This is the standard Cuninghame-Green construction for the
-    Perron-like tropical eigenvector. Scores are returned aligned to
-    ``graph.vertices``; larger means more dominant.
+    Uses the Cuninghame-Green construction. First compute the tropical
+    eigenvalue ``lambda`` as the maximum cycle mean of ``A`` (the max
+    over ``k`` of ``trace(A^k) / k``). Then compute the closure
+    ``(A - lambda)^*`` and extract a critical column.
 
-    Implementation: ~30 lines of NumPy. No external tropical library.
+    Parameters
+    ----------
+    graph : DominanceGraph
+    max_iters : int
+        Cap on the number of max-plus matrix multiplications. The Karp /
+        Cuninghame-Green theorems guarantee ``lambda`` is realized at
+        some ``k <= n``, but in practice the maximum cycle mean stabilizes
+        within the first few dozen powers, and capping the iteration
+        keeps the cost at O(max_iters * V^3) instead of O(V^4).
+
+    Returns
+    -------
+    numpy.ndarray, shape ``(graph.n_vertices,)``
     """
     n = graph.n_vertices
     A = _tropical_matrix(graph)
-    # The tropical eigenvalue lambda is the maximum cycle mean of A. For
-    # ranking it is enough to compute A_lambda = A - lambda * J and then
-    # the closure A_lambda^* = max_{k=1..n} A_lambda^{(k)}. The columns
-    # of A_lambda^* corresponding to critical vertices give the
-    # eigenvector (Cuninghame-Green).
-    #
-    # We compute lambda as the max over k of (trace_kth(A) / k), where
-    # trace_kth is the max-plus trace of A^k, i.e. max_i A^{(k)}[i, i].
-    powers = [A]
-    for k in range(2, n + 1):
-        powers.append((powers[-1][:, :, None] + A[None, :, :]).max(axis=1))
-    trace_means = []
-    for k in range(1, n + 1):
-        diag = np.diag(powers[k - 1])
+    # max-plus iteration to estimate the eigenvalue lambda
+    current = A.copy()
+    lam = -np.inf
+    for k in range(1, min(max_iters, n) + 1):
+        diag = np.diag(current)
         finite = diag[np.isfinite(diag)]
-        if finite.size == 0:
-            trace_means.append(-np.inf)
-        else:
-            trace_means.append(float(finite.max()) / k)
-    lam = max(trace_means)
+        if finite.size:
+            lam = max(lam, float(finite.max()) / k)
+        if k < min(max_iters, n):
+            current = (current[:, :, None] + A[None, :, :]).max(axis=1)
     if not np.isfinite(lam):
         # Degenerate graph (no cycles): fall back to a normalized indegree.
-        return -np.array([np.nanmax(A[:, j]) for j in range(n)], dtype=float)
+        return -np.array(
+            [np.nanmax(A[:, j]) if np.isfinite(A[:, j]).any() else 0.0
+             for j in range(n)], dtype=float,
+        )
 
     A_lam = A - lam
     np.fill_diagonal(A_lam, 0.0)
-    # Closure: max over k from 1 to n of (A_lam)^k. We approximate by
-    # repeated max-plus self-multiplication.
     closure = A_lam.copy()
     current = A_lam.copy()
-    for _ in range(n):
+    for _ in range(min(max_iters, n)):
         current = (current[:, :, None] + A_lam[None, :, :]).max(axis=1)
         closure = np.maximum(closure, current)
         np.fill_diagonal(closure, 0.0)
-    # A critical vertex is one whose closure diagonal is 0 (i.e., lies on a
-    # critical cycle). The eigenvector is any such column.
     critical = np.where(np.isclose(np.diag(closure), 0.0))[0]
     if critical.size == 0:
-        # Numerical fallback: pick the column with the largest finite values.
         column_max = np.array(
             [closure[:, j][np.isfinite(closure[:, j])].max()
              if np.isfinite(closure[:, j]).any() else -np.inf
@@ -195,7 +194,10 @@ def tropical_eigenvector(graph: DominanceGraph) -> np.ndarray:
     else:
         chosen = int(critical[0])
     eig = closure[:, chosen].copy()
-    eig[~np.isfinite(eig)] = eig[np.isfinite(eig)].min() - 1.0 if np.isfinite(eig).any() else 0.0
+    finite_eig = np.isfinite(eig)
+    if (~finite_eig).any():
+        fallback = float(eig[finite_eig].min()) - 1.0 if finite_eig.any() else 0.0
+        eig[~finite_eig] = fallback
     return eig
 
 

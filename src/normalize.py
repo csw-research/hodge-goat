@@ -60,13 +60,14 @@ def _stat_column_name(stat: str) -> str:
         return f"{stat}_per36"
     if stat == "VORP_per_min":
         return "VORP_per_min"
-    # The remaining rate stats (TS_pct, USG_pct, BPM) come from BBR with
-    # punctuation removed by our parser; "TS%" in BBR -> "TS%" in our table.
-    # The dominance-stat label uses TS_pct/USG_pct internally; map to the
-    # actual column the scraper produces.
+    # The remaining rate stats come from BBR. The dominance-stat label uses
+    # ASCII identifiers (TS_pct, WS_per_48) internally; map to the actual
+    # column the scraper produces.
     return {
         "TS_pct": "TS%",
         "USG_pct": "USG%",
+        "WS_per_48": "WS/48",
+        "WS": "WS",
         "BPM": "BPM",
     }.get(stat, stat)
 

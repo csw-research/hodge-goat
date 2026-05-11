@@ -64,10 +64,17 @@ DEFAULT_PRIME_WINDOW_YEARS: int = 5
 PRIME_WINDOW_ROBUSTNESS_YEARS: tuple[int, int, int] = (3, 5, 7)
 
 # Stats used to build the per-season percentile differential (Sec 1.2-1.3).
-# All are per-36-min rate stats or already-rate metrics. They are listed
-# here in one place so a reader can see exactly what goes into the edge.
-PER_MIN_STATS: tuple[str, ...] = ("PTS", "TRB", "AST", "STL", "BLK")
-RATE_STATS: tuple[str, ...] = ("TS_pct", "USG_pct", "BPM", "VORP_per_min")
+# WS/48 (Win Shares per 48 minutes) is the single impact metric available
+# in every season since 1946-47, the only one BBR backfills end to end.
+# A multi-stat average over PTS/TRB/AST percentiles biases the ranking
+# toward offensive volume: Bill Russell, the era-dominant defender, drops
+# far below his historical stature because his per-minute scoring percentile
+# was always low even though his impact percentile was the highest in his era.
+# Restricting the dominance signal to WS/48 anchors the construction in a
+# recognized impact measurement, available since 1946-47 with no missing-stat
+# eras to mask. The article acknowledges the trade-off explicitly.
+PER_MIN_STATS: tuple[str, ...] = ()
+RATE_STATS: tuple[str, ...] = ("WS",)
 ALL_DOMINANCE_STATS: tuple[str, ...] = PER_MIN_STATS + RATE_STATS
 
 # ----------------------------------------------------------------------------

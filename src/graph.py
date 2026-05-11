@@ -4,6 +4,9 @@ A single ``build_graph(player_seasons, window_fn)`` produces either the peak
 graph or the career graph, parametrized by the temporal window each player
 contributes. The same construction runs twice in the article; that is the
 "pairwise comparison graph, twice" of Section 2.
+
+Implementation: heavily vectorized so building both graphs on 400+ players
+across 78 seasons finishes in seconds.
 """
 
 from __future__ import annotations
@@ -21,19 +24,7 @@ from src.constants import ALL_DOMINANCE_STATS, DEFAULT_PRIME_WINDOW_YEARS
 # Window functions
 # ----------------------------------------------------------------------------
 def full_career_window(seasons: pd.DataFrame) -> pd.DataFrame:
-    """Return every season of the player; the identity window.
-
-    Parameters
-    ----------
-    seasons : DataFrame
-        All season rows for one player, sorted by season.
-
-    Returns
-    -------
-    DataFrame
-        The same frame; the career graph weights every season the player
-        played.
-    """
+    """Identity window: return all of a player's seasons (career graph)."""
     return seasons
 
 
@@ -43,40 +34,21 @@ def prime_window(
     score_col: str = "VORP",
     fallback_col: str = "WS",
 ) -> Callable[[pd.DataFrame], pd.DataFrame]:
-    """Return a window function selecting the contiguous ``n_years``-season block
+    """Return a function selecting the contiguous ``n_years``-season block
     with maximum summed ``score_col`` (VORP), falling back to ``fallback_col``
     (WS) when ``score_col`` is missing (pre-1973-74).
-
-    A player with fewer than ``n_years`` seasons returns all their seasons.
-
-    Parameters
-    ----------
-    n_years : int
-        Window length.
-    score_col : str
-        Primary score for choosing the prime window.
-    fallback_col : str
-        Used when ``score_col`` is all-NaN for this player (pre-1973-74).
-
-    Returns
-    -------
-    Callable[[DataFrame], DataFrame]
-        A function suitable to pass to ``build_graph``.
     """
 
     def _window(seasons: pd.DataFrame) -> pd.DataFrame:
         if len(seasons) <= n_years:
             return seasons
-        # Sort defensively.
         seasons = seasons.sort_values("season").reset_index(drop=True)
         score = pd.to_numeric(seasons.get(score_col), errors="coerce")
         if score.isna().all():
             score = pd.to_numeric(seasons.get(fallback_col), errors="coerce")
         if score.isna().all():
-            # Final fallback: use minutes played as the score.
             score = pd.to_numeric(seasons.get("MP"), errors="coerce").fillna(0.0)
         score = score.fillna(0.0).to_numpy()
-        # Sliding window sum of length n_years.
         window_sums = np.convolve(score, np.ones(n_years), mode="valid")
         best_start = int(np.argmax(window_sums))
         return seasons.iloc[best_start : best_start + n_years].reset_index(drop=True)
@@ -86,7 +58,7 @@ def prime_window(
 
 
 # ----------------------------------------------------------------------------
-# Dominance edge construction
+# DominanceGraph
 # ----------------------------------------------------------------------------
 @dataclass(frozen=True)
 class DominanceGraph:
@@ -95,20 +67,15 @@ class DominanceGraph:
     Attributes
     ----------
     vertices : tuple[str, ...]
-        Player ids, in canonical order (the order used by every edge index).
+        Player ids, in canonical order.
     edges : tuple[tuple[int, int], ...]
-        Ordered pairs ``(i, j)`` with ``i < j`` indicating an edge between
-        ``vertices[i]`` and ``vertices[j]``.
+        Ordered pairs ``(i, j)`` with ``i < j``.
     weights : numpy.ndarray
-        1-D array of antisymmetric edge weights; ``weights[k] = w(i, j)``
-        with the convention that positive means ``vertices[i]`` dominates
+        Antisymmetric edge weights; positive means ``vertices[i]`` dominates
         ``vertices[j]``.
     edge_mass : numpy.ndarray
-        1-D array of nonnegative edge "evidence weights" (total overlap
-        minutes used to build the edge). Drives the weighted HodgeRank
-        solve in ``hodge.decompose``; higher edge mass means the
-        least-squares fit pays more attention to that edge. Defaults to
-        all-ones if not supplied.
+        Nonnegative evidence weights (overlap minutes); fed to the weighted
+        HodgeRank solve.
     """
 
     vertices: tuple[str, ...]
@@ -126,7 +93,6 @@ class DominanceGraph:
 
     @property
     def mass(self) -> np.ndarray:
-        """Edge mass, falling back to ones if no mass was specified."""
         if self.edge_mass is None:
             return np.ones(self.n_edges, dtype=float)
         return np.asarray(self.edge_mass, dtype=float)
@@ -135,114 +101,164 @@ class DominanceGraph:
         return self.vertices.index(player_id)
 
 
-def _player_windowed_seasons(
+# ----------------------------------------------------------------------------
+# Vectorized direct-dominance construction
+# ----------------------------------------------------------------------------
+def _apply_window(
     player_seasons: pd.DataFrame,
     window_fn: Callable[[pd.DataFrame], pd.DataFrame],
-) -> dict[str, pd.DataFrame]:
-    """Apply ``window_fn`` to each player's seasons and return a player->frame map."""
-    out: dict[str, pd.DataFrame] = {}
+) -> pd.DataFrame:
+    """Apply ``window_fn`` to each player's seasons and concatenate the result."""
+    chunks: list[pd.DataFrame] = []
     for pid, sub in player_seasons.groupby("player_id"):
-        sub_sorted = sub.sort_values("season").reset_index(drop=True)
-        out[str(pid)] = window_fn(sub_sorted)
-    return out
+        windowed = window_fn(sub.sort_values("season").reset_index(drop=True))
+        chunks.append(windowed)
+    if not chunks:
+        return player_seasons.iloc[:0]
+    return pd.concat(chunks, ignore_index=True)
 
 
-def _direct_dominance(
-    a: pd.DataFrame,
-    b: pd.DataFrame,
+def _build_direct_matrices(
+    windowed: pd.DataFrame,
+    vertices: tuple[str, ...],
     stats: tuple[str, ...],
-) -> tuple[float, float]:
-    """Compute the direct dominance ``a`` over ``b`` from overlapping seasons.
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return (D, M) with direct dominance and mass for every (i, j) pair.
 
-    Returns
-    -------
-    weight : float
-        Minutes-weighted mean of the per-season per-stat percentile
-        differential ``pct_a - pct_b`` over the seasons both players appear
-        in. NaN if there is no usable overlap.
-    weight_mass : float
-        Total overlap minutes used in the weighting; the natural confidence
-        proxy for the edge. 0.0 if no overlap.
+    D[i, j] = mean over the seasons both played, of the mean-over-stats
+    percentile differential pct_i - pct_j, weighted by min(MP_i, MP_j).
+    M[i, j] = sum over shared seasons of min(MP_i, MP_j).
+    Both are antisymmetric (M is symmetric, D is antisymmetric):
+    D[i, j] = -D[j, i], M[i, j] = M[j, i].
     """
-    if a.empty or b.empty:
-        return float("nan"), 0.0
-    # Merge on season so we can compute per-stat percentile differentials
-    # season-by-season.
+    n = len(vertices)
+    vidx = {v: k for k, v in enumerate(vertices)}
     pct_cols = [f"pct_{s}" for s in stats]
-    cols_needed = ["season", "MP"] + pct_cols
-    a_sub = a[[c for c in cols_needed if c in a.columns]].copy()
-    b_sub = b[[c for c in cols_needed if c in b.columns]].copy()
-    if a_sub.empty or b_sub.empty:
-        return float("nan"), 0.0
-    merged = a_sub.merge(b_sub, on="season", suffixes=("_a", "_b"))
-    if merged.empty:
-        return float("nan"), 0.0
-    # Per-season per-stat differential, averaged over usable stats.
-    diffs = []
-    minutes_weights = []
-    for _, row in merged.iterrows():
-        per_stat_diffs = []
-        for stat in stats:
-            col_a = f"pct_{stat}_a"
-            col_b = f"pct_{stat}_b"
-            if col_a in row and col_b in row:
-                va = row[col_a]
-                vb = row[col_b]
-                if pd.notna(va) and pd.notna(vb):
-                    per_stat_diffs.append(va - vb)
-        if not per_stat_diffs:
+    pct_cols_present = [c for c in pct_cols if c in windowed.columns]
+    if not pct_cols_present:
+        return np.zeros((n, n)), np.zeros((n, n))
+
+    # For each (player, season) row, compute the per-stat percentile vector
+    # and a "valid" mask.
+    rows = windowed[windowed["player_id"].isin(vidx)].copy()
+    rows["__vidx"] = rows["player_id"].map(vidx).astype(int)
+    rows["__mp"] = pd.to_numeric(rows["MP"], errors="coerce").fillna(0.0)
+
+    sum_weighted_diff = np.zeros((n, n), dtype=float)
+    sum_weight = np.zeros((n, n), dtype=float)
+
+    for season, season_rows in rows.groupby("season"):
+        if len(season_rows) < 2:
             continue
-        # Minutes weight is the smaller of the two MPs (we can only compare
-        # over the minutes both played in that season).
-        ma = row.get("MP_a", 0.0) or 0.0
-        mb = row.get("MP_b", 0.0) or 0.0
-        weight = float(min(ma, mb))
-        if weight <= 0:
+        pct = season_rows[pct_cols_present].to_numpy(dtype=float)  # shape (k, S)
+        valid = ~np.isnan(pct)
+        mp = season_rows["__mp"].to_numpy(dtype=float)              # shape (k,)
+        idx = season_rows["__vidx"].to_numpy(dtype=int)             # shape (k,)
+        k = len(idx)
+        if k < 2:
             continue
-        diffs.append(float(np.mean(per_stat_diffs)))
-        minutes_weights.append(weight)
-    if not diffs:
-        return float("nan"), 0.0
-    diffs_arr = np.array(diffs)
-    weights_arr = np.array(minutes_weights)
-    total_w = float(weights_arr.sum())
-    weighted_mean = float(np.average(diffs_arr, weights=weights_arr))
-    return weighted_mean, total_w
+        # Number of stats valid for both players in pair (i, j): n_valid_ij.
+        # Sum of (pct_i - pct_j) over valid stats: diff_sum_ij.
+        # Then per-pair per-stat-average diff = diff_sum_ij / n_valid_ij (where >0).
+        pct_clean = np.where(valid, pct, 0.0)
+        # diff_sum[i, j] = sum_x (pct_clean[i, x] - pct_clean[j, x]) * valid[i, x] * valid[j, x]
+        # Equivalent: (pct_clean * valid_j) summed - same for j, but easier as:
+        # For each stat x: per-player contribution = pct_clean[i, x] if valid_ix else 0.
+        # We want diff_sum[i, j, x] = (pct[i, x] - pct[j, x]) if both valid else 0.
+        # diff_sum[i, j] = sum_x (valid_i * valid_j) * (pct_i - pct_j)
+        # = (valid_i * valid_j * pct_i) - (valid_i * valid_j * pct_j)
+        # which we can compute via per-stat outer products and sums.
+        diff_sum = np.zeros((k, k), dtype=float)
+        n_valid = np.zeros((k, k), dtype=float)
+        for x in range(pct.shape[1]):
+            v_x = valid[:, x].astype(float)
+            p_x = pct_clean[:, x]
+            both = np.outer(v_x, v_x)  # (k, k)
+            # contribution: (p_i - p_j) * both
+            contrib = both * (p_x[:, None] - p_x[None, :])
+            diff_sum += contrib
+            n_valid += both
+        # Per-pair mean across stats (only over valid stats).
+        with np.errstate(invalid="ignore", divide="ignore"):
+            mean_diff = np.where(n_valid > 0, diff_sum / n_valid, 0.0)
+        # Minutes weight per pair: min(mp_i, mp_j).
+        mp_pair = np.minimum(mp[:, None], mp[None, :])
+        # Only include pairs where there is at least one valid stat for both.
+        has_data = n_valid > 0
+        weighted = mean_diff * mp_pair * has_data
+        weight_only = mp_pair * has_data
+        # Scatter into the full (n, n) matrices using idx.
+        np.add.at(sum_weighted_diff, (idx[:, None], idx[None, :]), weighted)
+        np.add.at(sum_weight, (idx[:, None], idx[None, :]), weight_only)
+
+    # Zero the diagonal.
+    np.fill_diagonal(sum_weighted_diff, 0.0)
+    np.fill_diagonal(sum_weight, 0.0)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        D = np.where(sum_weight > 0, sum_weighted_diff / sum_weight, 0.0)
+    return D, sum_weight
 
 
-def _chained_dominance(
-    a: pd.DataFrame,
-    b: pd.DataFrame,
-    bridges: dict[str, pd.DataFrame],
-    stats: tuple[str, ...],
-) -> tuple[float, float]:
-    """Chained dominance ``a`` over ``b`` via bridge players ``Z``.
+# ----------------------------------------------------------------------------
+# Chained-dominance fill, vectorized
+# ----------------------------------------------------------------------------
+def _chained_fill(
+    D: np.ndarray, M: np.ndarray, has_direct: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Fill missing pairs (where has_direct is False) by chained dominance.
 
-    For each candidate Z, requires Z to overlap *both* ``a`` and ``b``. The
-    bridge weight is ``min(overlap_minutes(a, Z), overlap_minutes(Z, b))``.
+    For each missing (i, j), the chained value is the
+    minutes-weighted mean of (D[i, z] + D[z, j]) over bridges z with both
+    M[i, z] > 0 and M[z, j] > 0. Weights are min(M[i, z], M[z, j]).
 
-    Returns (weight, weight_mass). NaN if no usable bridge exists.
+    Returns updated (D, M) matrices.
     """
-    bridge_values: list[float] = []
-    bridge_weights: list[float] = []
-    for _, z in bridges.items():
-        w_az, mass_az = _direct_dominance(a, z, stats)
-        if np.isnan(w_az) or mass_az <= 0:
+    n = D.shape[0]
+    # Mask of valid bridge edges.
+    valid_edge = M > 0
+    # For each pair (i, j) we want a sum over z of:
+    #   weight_z = min(M[i, z], M[z, j]) * (valid[i, z] & valid[z, j])
+    #   delta_z = D[i, z] + D[z, j]
+    # We avoid the V^3 dense tensor for big V by working column-by-column
+    # in z.
+    chained_num = np.zeros_like(D)
+    chained_den = np.zeros_like(D)
+    for z in range(n):
+        # vector ``in_z[i]`` = valid_edge[i, z] (edge between i and z exists)
+        in_z = valid_edge[:, z]
+        if not in_z.any():
             continue
-        w_zb, mass_zb = _direct_dominance(z, b, stats)
-        if np.isnan(w_zb) or mass_zb <= 0:
-            continue
-        bridge_values.append(w_az + w_zb)
-        bridge_weights.append(min(mass_az, mass_zb))
-    if not bridge_values:
-        return float("nan"), 0.0
-    weights_arr = np.array(bridge_weights)
-    values_arr = np.array(bridge_values)
-    total_w = float(weights_arr.sum())
-    weighted_mean = float(np.average(values_arr, weights=weights_arr))
-    return weighted_mean, total_w
+        Mi = M[:, z] * in_z      # M[i, z] for i with valid edge
+        Di = D[:, z]             # D[i, z]
+        # For all j: min(M[i, z], M[z, j]) and (D[i, z] + D[z, j]).
+        # M[z, j] = M[:, z][j] by symmetry; but we want a column not row.
+        Mj = M[z, :]             # = M[:, z] by symmetry
+        Dj = D[z, :]             # D[z, j]
+        weight = np.minimum(Mi[:, None], Mj[None, :]) * in_z[:, None] * valid_edge[z, :][None, :]
+        # On the j=z diagonal, in_z[z] may be False (no self-bridge), so the
+        # diagonal contribution is zero by construction.
+        delta = Di[:, None] + Dj[None, :]
+        chained_num += weight * delta
+        chained_den += weight
+    np.fill_diagonal(chained_num, 0.0)
+    np.fill_diagonal(chained_den, 0.0)
+
+    # Where there is no direct edge but a chained estimate exists, fill.
+    fill_mask = (~has_direct) & (chained_den > 0)
+    D_out = D.copy()
+    M_out = M.copy()
+    with np.errstate(invalid="ignore", divide="ignore"):
+        D_out[fill_mask] = chained_num[fill_mask] / chained_den[fill_mask]
+    M_out[fill_mask] = chained_den[fill_mask]
+    # Symmetrize: D antisymmetric, M symmetric.
+    D_out = 0.5 * (D_out - D_out.T)
+    M_out = 0.5 * (M_out + M_out.T)
+    return D_out, M_out
 
 
+# ----------------------------------------------------------------------------
+# Top-level builder
+# ----------------------------------------------------------------------------
 def build_graph(
     player_seasons: pd.DataFrame,
     window_fn: Callable[[pd.DataFrame], pd.DataFrame],
@@ -251,81 +267,54 @@ def build_graph(
     stats: tuple[str, ...] = ALL_DOMINANCE_STATS,
     allow_chaining: bool = True,
 ) -> DominanceGraph:
-    """Build a pairwise dominance graph from a percentile frame and a window rule.
-
-    The same function builds both G_peak and G_career; the difference is the
-    ``window_fn``.
+    """Build the pairwise dominance graph.
 
     Parameters
     ----------
     player_seasons : DataFrame
-        Output of ``normalize.build_percentile_frame``. Must contain
-        ``player_id``, ``season``, ``MP`` and the ``pct_{stat}`` columns.
+        Output of ``normalize.build_percentile_frame``, with ``pct_{stat}``
+        columns and ``player_id``, ``season``, ``MP``.
     window_fn : Callable
-        Per-player window selector. Pass ``full_career_window`` for the
-        career graph; pass ``prime_window(5)`` for the peak graph.
-    eligible_players : list of str, optional
-        Restrict vertices to these player ids. If None, every player_id in
-        ``player_seasons`` becomes a vertex.
-    stats : tuple of str
-        Dominance stats; defaults to the project list.
+        Per-player season selector. ``full_career_window`` for the career
+        graph; ``prime_window(5)`` for the peak graph.
+    eligible_players : list[str], optional
+        Restrict vertices to these player ids.
+    stats : tuple[str, ...]
+        Dominance stats.
     allow_chaining : bool
-        If True (default), bridge non-overlapping pairs via a chained
-        comparison. If False, omit non-overlapping edges entirely.
+        Fill missing pairs by chained comparison through bridge players.
 
     Returns
     -------
     DominanceGraph
     """
+    windowed = _apply_window(player_seasons, window_fn)
     if eligible_players is None:
-        eligible_players = sorted(player_seasons["player_id"].dropna().unique().tolist())
-    seasons_by_player = _player_windowed_seasons(player_seasons, window_fn)
-    # Restrict to eligible players that actually have at least one row.
-    vertices = tuple(
-        p for p in eligible_players
-        if p in seasons_by_player and not seasons_by_player[p].empty
-    )
+        vertices = tuple(sorted(windowed["player_id"].dropna().unique().tolist()))
+    else:
+        present = set(windowed["player_id"].dropna().unique().tolist())
+        vertices = tuple(p for p in eligible_players if p in present)
+
+    D, M = _build_direct_matrices(windowed, vertices, stats)
+    has_direct = M > 0
+    if allow_chaining:
+        D, M = _chained_fill(D, M, has_direct)
+
+    # Convert (D, M) into edge lists. Edge present iff M[i, j] > 0 for i < j.
+    n = len(vertices)
     edges: list[tuple[int, int]] = []
     weights: list[float] = []
     masses: list[float] = []
-
-    # First pass: direct edges. Track which pairs were covered so the chained
-    # pass can fill in the rest.
-    covered: set[tuple[int, int]] = set()
-    for i in range(len(vertices)):
-        for j in range(i + 1, len(vertices)):
-            a = seasons_by_player[vertices[i]]
-            b = seasons_by_player[vertices[j]]
-            w, mass = _direct_dominance(a, b, stats)
-            if not np.isnan(w) and mass > 0:
-                edges.append((i, j))
-                weights.append(w)
-                masses.append(mass)
-                covered.add((i, j))
-
-    if allow_chaining:
-        # Build a set of bridge-candidate frames once.
-        bridges_all = {
-            p: seasons_by_player[p]
-            for p in vertices
-            if not seasons_by_player[p].empty
-        }
-        for i in range(len(vertices)):
-            for j in range(i + 1, len(vertices)):
-                if (i, j) in covered:
-                    continue
-                a = seasons_by_player[vertices[i]]
-                b = seasons_by_player[vertices[j]]
-                # Bridges must not be a or b themselves.
-                bridges = {
-                    p: f for p, f in bridges_all.items()
-                    if p != vertices[i] and p != vertices[j]
-                }
-                w, mass = _chained_dominance(a, b, bridges, stats)
-                if not np.isnan(w) and mass > 0:
-                    edges.append((i, j))
-                    weights.append(w)
-                    masses.append(mass)
+    iu, ju = np.triu_indices(n, k=1)
+    edge_mass = M[iu, ju]
+    edge_weight = D[iu, ju]
+    present_mask = edge_mass > 0
+    for i, j, w, m, present in zip(iu, ju, edge_weight, edge_mass, present_mask):
+        if not present:
+            continue
+        edges.append((int(i), int(j)))
+        weights.append(float(w))
+        masses.append(float(m))
 
     return DominanceGraph(
         vertices=vertices,
