@@ -17,7 +17,11 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from src.constants import ALL_DOMINANCE_STATS, DEFAULT_PRIME_WINDOW_YEARS
+from src.constants import (
+    ALL_DOMINANCE_STATS,
+    DEFAULT_PRIME_WINDOW_YEARS,
+    DOMINANCE_STAT_WEIGHTS,
+)
 
 
 # ----------------------------------------------------------------------------
@@ -125,21 +129,31 @@ def _build_direct_matrices(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return (D, M) with direct dominance and mass for every (i, j) pair.
 
-    D[i, j] = mean over the seasons both played, of the mean-over-stats
-    percentile differential pct_i - pct_j, weighted by min(MP_i, MP_j).
+    D[i, j] is the minutes-weighted-across-seasons, stat-weighted-across-stats
+    differential of per-season z-score-percentiles. Per stat x, the
+    contribution to a pair (i, j) in a shared season is
+
+        DOMINANCE_STAT_WEIGHTS[x] * (pct_{i, x} - pct_{j, x})
+
+    summed across stats present for both players (with the stat weights
+    renormalized within each (i, j, season) cell to the subset of stats both
+    players have valid data for, so missing-stat eras do not distort the
+    differential).
+
     M[i, j] = sum over shared seasons of min(MP_i, MP_j).
-    Both are antisymmetric (M is symmetric, D is antisymmetric):
-    D[i, j] = -D[j, i], M[i, j] = M[j, i].
     """
     n = len(vertices)
     vidx = {v: k for k, v in enumerate(vertices)}
     pct_cols = [f"pct_{s}" for s in stats]
     pct_cols_present = [c for c in pct_cols if c in windowed.columns]
+    stats_present = [s for s, c in zip(stats, pct_cols) if c in windowed.columns]
     if not pct_cols_present:
         return np.zeros((n, n)), np.zeros((n, n))
+    # Stat weights aligned to the columns actually present.
+    raw_weights = np.array(
+        [DOMINANCE_STAT_WEIGHTS.get(s, 1.0) for s in stats_present], dtype=float
+    )
 
-    # For each (player, season) row, compute the per-stat percentile vector
-    # and a "valid" mask.
     rows = windowed[windowed["player_id"].isin(vidx)].copy()
     rows["__vidx"] = rows["player_id"].map(vidx).astype(int)
     rows["__mp"] = pd.to_numeric(rows["MP"], errors="coerce").fillna(0.0)
@@ -147,51 +161,38 @@ def _build_direct_matrices(
     sum_weighted_diff = np.zeros((n, n), dtype=float)
     sum_weight = np.zeros((n, n), dtype=float)
 
-    for season, season_rows in rows.groupby("season"):
+    for _, season_rows in rows.groupby("season"):
         if len(season_rows) < 2:
             continue
-        pct = season_rows[pct_cols_present].to_numpy(dtype=float)  # shape (k, S)
+        pct = season_rows[pct_cols_present].to_numpy(dtype=float)  # (k, S)
         valid = ~np.isnan(pct)
-        mp = season_rows["__mp"].to_numpy(dtype=float)              # shape (k,)
-        idx = season_rows["__vidx"].to_numpy(dtype=int)             # shape (k,)
+        mp = season_rows["__mp"].to_numpy(dtype=float)
+        idx = season_rows["__vidx"].to_numpy(dtype=int)
         k = len(idx)
         if k < 2:
             continue
-        # Number of stats valid for both players in pair (i, j): n_valid_ij.
-        # Sum of (pct_i - pct_j) over valid stats: diff_sum_ij.
-        # Then per-pair per-stat-average diff = diff_sum_ij / n_valid_ij (where >0).
         pct_clean = np.where(valid, pct, 0.0)
-        # diff_sum[i, j] = sum_x (pct_clean[i, x] - pct_clean[j, x]) * valid[i, x] * valid[j, x]
-        # Equivalent: (pct_clean * valid_j) summed - same for j, but easier as:
-        # For each stat x: per-player contribution = pct_clean[i, x] if valid_ix else 0.
-        # We want diff_sum[i, j, x] = (pct[i, x] - pct[j, x]) if both valid else 0.
-        # diff_sum[i, j] = sum_x (valid_i * valid_j) * (pct_i - pct_j)
-        # = (valid_i * valid_j * pct_i) - (valid_i * valid_j * pct_j)
-        # which we can compute via per-stat outer products and sums.
+        # diff_sum[i, j] = sum_x w_x * (pct_i - pct_j) * valid[i, x] * valid[j, x]
+        # weight_sum[i, j] = sum_x w_x * valid[i, x] * valid[j, x]
+        # mean_diff[i, j] = diff_sum / weight_sum (per pair, renormalized).
         diff_sum = np.zeros((k, k), dtype=float)
-        n_valid = np.zeros((k, k), dtype=float)
+        weight_sum = np.zeros((k, k), dtype=float)
         for x in range(pct.shape[1]):
+            w_x = raw_weights[x]
             v_x = valid[:, x].astype(float)
             p_x = pct_clean[:, x]
-            both = np.outer(v_x, v_x)  # (k, k)
-            # contribution: (p_i - p_j) * both
-            contrib = both * (p_x[:, None] - p_x[None, :])
-            diff_sum += contrib
-            n_valid += both
-        # Per-pair mean across stats (only over valid stats).
+            both = np.outer(v_x, v_x)
+            diff_sum += w_x * both * (p_x[:, None] - p_x[None, :])
+            weight_sum += w_x * both
         with np.errstate(invalid="ignore", divide="ignore"):
-            mean_diff = np.where(n_valid > 0, diff_sum / n_valid, 0.0)
-        # Minutes weight per pair: min(mp_i, mp_j).
+            mean_diff = np.where(weight_sum > 0, diff_sum / weight_sum, 0.0)
         mp_pair = np.minimum(mp[:, None], mp[None, :])
-        # Only include pairs where there is at least one valid stat for both.
-        has_data = n_valid > 0
+        has_data = weight_sum > 0
         weighted = mean_diff * mp_pair * has_data
         weight_only = mp_pair * has_data
-        # Scatter into the full (n, n) matrices using idx.
         np.add.at(sum_weighted_diff, (idx[:, None], idx[None, :]), weighted)
         np.add.at(sum_weight, (idx[:, None], idx[None, :]), weight_only)
 
-    # Zero the diagonal.
     np.fill_diagonal(sum_weighted_diff, 0.0)
     np.fill_diagonal(sum_weight, 0.0)
     with np.errstate(invalid="ignore", divide="ignore"):

@@ -132,23 +132,42 @@ def main() -> int:  # pragma: no cover
     )
     figure_3_rps_triangle(peak_sub)
 
-    # Figure 4: search for the largest |harmonic| 4-cycle on the top-60 subset
-    # of either peak or career.
-    log.info("  searching for harmonic 4-cycle (peak top-60)")
-    d_peak_sub = decompose(peak_sub)
-    cycles = induced_4_cycles(peak_sub)
+    # Figure 4: induced 4-cycles need a sparse graph (chained-dominance
+    # makes the graph too dense). Build a HoF-only peak graph without
+    # chaining and search there.
+    log.info("  building HoF-only peak graph without chaining (for figure 4)")
+    hof = pd.read_parquet(PROCESSED_DIR / "hof.parquet")
+    hof_ids = sorted(set(hof["player_id"].tolist()) & set(pct["player_id"].unique()))
+    peak_hof = build_graph(
+        pct, prime_window(5), eligible_players=hof_ids,
+        stats=ALL_DOMINANCE_STATS, allow_chaining=False,
+    )
+    # Replace ids with names in the subgraph for figure labelling.
+    peak_hof_named = DominanceGraph(
+        vertices=tuple(name_map.get(v, v) for v in peak_hof.vertices),
+        edges=peak_hof.edges,
+        weights=peak_hof.weights,
+        edge_mass=peak_hof.edge_mass,
+    )
+    d_hof = decompose(peak_hof_named)
+    cycles = induced_4_cycles(peak_hof_named)
+    log.info("  HoF peak graph: %d vertices, %d edges, %d induced 4-cycles",
+             peak_hof_named.n_vertices, peak_hof_named.n_edges, len(cycles))
+    best_cycle = None
     if cycles:
         scored = sorted(
             cycles,
-            key=lambda c: abs(four_cycle_harmonic_mass(peak_sub, d_peak_sub, c)),
+            key=lambda c: abs(four_cycle_harmonic_mass(peak_hof_named, d_hof, c)),
             reverse=True,
         )
         best_cycle = scored[0]
-    else:
-        best_cycle = None
+        labels = [peak_hof_named.vertices[v] for v in best_cycle]
+        log.info("  best 4-cycle: %s harmonic mass %+.4f",
+                 labels,
+                 four_cycle_harmonic_mass(peak_hof_named, d_hof, best_cycle))
     figure_4_harmonic_4_cycle(
-        peak_sub, d_peak_sub, best_cycle,
-        title="Harmonic 4-cycle on the peak top-60 dominance graph",
+        peak_hof_named, d_hof, best_cycle,
+        title="Harmonic 4-cycle on the HoF peak dominance graph (no chaining)",
     )
 
     log.info("figure 5: top-25 lists")

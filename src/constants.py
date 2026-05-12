@@ -73,9 +73,20 @@ PRIME_WINDOW_ROBUSTNESS_YEARS: tuple[int, int, int] = (3, 5, 7)
 # Restricting the dominance signal to WS/48 anchors the construction in a
 # recognized impact measurement, available since 1946-47 with no missing-stat
 # eras to mask. The article acknowledges the trade-off explicitly.
-PER_MIN_STATS: tuple[str, ...] = ()
-RATE_STATS: tuple[str, ...] = ("WS",)
+PER_MIN_STATS: tuple[str, ...] = ("PTS",)
+RATE_STATS: tuple[str, ...] = ("WS", "TS_pct")
 ALL_DOMINANCE_STATS: tuple[str, ...] = PER_MIN_STATS + RATE_STATS
+
+# Stat weights in the multi-stat dominance edge: a player's edge weight against
+# another is the weighted mean over these stats of the per-season z-score-
+# percentile differential. WS (Win Shares, era-stable impact measure) carries
+# the most weight; True Shooting Percentage rewards offensive efficiency at all
+# eras; per-36 scoring captures volume. The weights are normalized to sum to 1.
+DOMINANCE_STAT_WEIGHTS: dict[str, float] = {
+    "WS": 0.5,
+    "TS_pct": 0.3,
+    "PTS": 0.2,
+}
 
 # ----------------------------------------------------------------------------
 # Random seed

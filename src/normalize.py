@@ -77,15 +77,27 @@ def add_percentile_columns(
     *,
     stats: tuple[str, ...] = ALL_DOMINANCE_STATS,
     min_minutes: int = MIN_QUALIFYING_MINUTES_PER_SEASON,
+    z_cap: float = 3.0,
 ) -> pd.DataFrame:
-    """Add per-season empirical CDF columns ``pct_{stat}`` for each dominance stat.
+    """Add per-season **z-score-percentile** columns ``pct_{stat}``.
 
     For each season ``s`` and each stat in ``stats``:
         - Restrict to qualifying players (MP >= ``min_minutes``).
-        - Compute the empirical CDF of the stat over qualifying players.
-        - Assign ``pct_{stat}`` to each row by evaluating the CDF.
-        - Rows that do not qualify get NaN ``pct_{stat}``.
+        - Compute the z-score of the stat among qualifiers.
+        - Clip to ``[-z_cap, +z_cap]`` to keep extreme outliers bounded.
+        - Map the clipped z-score to the unit interval via the bijection
+          ``pct = (z + z_cap) / (2 z_cap)`` so 0.5 = season mean.
+        - Rows that do not qualify get NaN.
         - Stats that are NaN for the player-season (missing-stat era) get NaN.
+
+    The z-score transform replaces the empirical CDF used in the first
+    version of the article's pipeline because the CDF compresses the very
+    top of the distribution (everyone above the 99th percentile maps to 1.0
+    regardless of their absolute lead), making the largest historical
+    outliers indistinguishable from any 1.0-percentile contemporary. With
+    z-scores capped at z_cap = 3 and rescaled to [0, 1] the same
+    "percentile-differential" interpretation holds (each ``pct`` is in
+    [0, 1] and aggregation is identical), but the tail spread is preserved.
 
     Parameters
     ----------
@@ -95,6 +107,8 @@ def add_percentile_columns(
         Dominance stat keys; defaults to the project list in ``constants.py``.
     min_minutes : int
         Minutes threshold for qualifying.
+    z_cap : float
+        Absolute-value cap for the per-season z-score. Defaults to 3.
 
     Returns
     -------
@@ -117,8 +131,15 @@ def add_percentile_columns(
             if mask.sum() < 2:
                 continue
             sub = block.loc[mask]
-            ranks = sub[src_col].rank(method="average", pct=True)
-            df.loc[ranks.index, out_col] = ranks.values
+            values = sub[src_col].astype(float).to_numpy()
+            mean = values.mean()
+            std = values.std(ddof=0)
+            if std <= 0:
+                continue
+            z = (values - mean) / std
+            z = np.clip(z, -z_cap, z_cap)
+            scaled = (z + z_cap) / (2.0 * z_cap)
+            df.loc[sub.index, out_col] = scaled
     return df
 
 
