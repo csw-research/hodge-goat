@@ -61,7 +61,7 @@ Worse, the difficulty does not stop with the choice of impact stat. Even when an
 
 \begin{figure}[h]
 \centering
-\includegraphics[width=4.6in]{figures/figure_01_checkerboard.pdf}
+\includegraphics[width=4.0in]{figures/figure_01_checkerboard.pdf}
 \caption{Three small dominance graphs on which the three classical ranking methods (HodgeRank, principal-eigenvector PageRank, tropical eigenvector) produce different orderings of the same vertices. Edge thickness and orientation are abstracted away; the bottom row reports the three rankings each method derives from the antisymmetric edge flow. This figure plays the role of the index-of-dissimilarity \emph{checkerboard problem} in \cite{HunterWarioba2021}: it shows that even a four-vertex example forces us to choose between methods.}
 \label{fig:checkerboard}
 \end{figure}
@@ -129,7 +129,7 @@ The right object to apply to an antisymmetric edge flow is the discrete Hodge de
 
 \begin{figure}[h]
 \centering
-\includegraphics[width=5in]{figures/figure_02_hodge_decomposition.pdf}
+\includegraphics[width=4.0in]{figures/figure_02_hodge_decomposition.pdf}
 \caption{The Hodge decomposition of an edge flow on a six-vertex graph. Left: the raw antisymmetric flow $w$, with edge widths proportional to $|w|$ and solid (resp.~dashed) lines for positive (resp.~negative) values along the stored orientation. Middle: the gradient component $B_1^T s$, where $s$ is the vertex potential whose differences along each edge best approximate $w$ in the mass-weighted norm. Right: the residual $\text{curl} + \text{harmonic}$, the part of $w$ that no vertex potential can explain.}
 \label{fig:decomp}
 \end{figure}
@@ -175,18 +175,199 @@ On the six-vertex example of Figure~\ref{fig:decomp}, the three components are v
 
 The three components have three different meanings, which we develop in Section~4 and apply in Section~5. The vertex potential $s$ is the HodgeRank \cite{JiangLimYaoYe2011}; it is the $L^2_M$-optimal global ranking, and equivalent to weighted Massey rating in our sign convention \cite{Massey1997}. The curl component captures local rock-paper-scissors patterns: cycles of length three (triangles) on which one player beats a second, the second beats a third, and the third beats the first. The harmonic component captures cycles of length four or more that no triangle-by-triangle correction can resolve. These are the only three obstructions to making the dominance data into a global ranking, and they are mutually orthogonal in the sense that any flow has a unique amount of each.
 
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%% End of Section 3. The remainder of the paper (Sections 4-7,
-%% bibliography, abstract, author bio) is drafted in subsequent
-%% revisions of this file. The checkpoint surface includes only
-%% the front matter through Section 3.
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Three components, three meanings}
+\label{sec:meanings}
+
+The orthogonality of the three components means that each carries information the others cannot. We unpack them in turn on the small example of Figure~\ref{fig:decomp}, then point at where they appear in the real data.
+
+\subsection{Gradient: the global ranking}
+
+The vertex potential $s$ is the HodgeRank \cite{JiangLimYaoYe2011}: the gradient edge value $s_i - s_j$ recovers the dominance $i$ has over $j$ in the part of the data that is globally consistent. Up to an additive constant, $s$ is uniquely determined by $w$, and if $w$ is itself a gradient then HodgeRank recovers the underlying potential exactly.
+
+\subsection{Curl: local rock-paper-scissors}
+
+The curl component lives on triangles. Given three players $a$, $b$, $c$ all of whom played each other, the directed sum of edge weights around the triangle $a \to b \to c \to a$ is
+\[
+w(a, b) + w(b, c) + w(c, a) \;=\; \bigl[ w(a, b) - w(a, c) \bigr] + w(b, c).
+\]
+If $a$ beats $b$, $b$ beats $c$, and $c$ beats $a$, this sum is large in absolute value: the directed cycle exists. A pure-curl edge flow on a triangle is exactly an unresolvable rock-paper-scissors cycle of length three. The curl component $B_2 \varphi$ is the projection of $w$ onto the space spanned by these triangle cycles.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=3.2in]{figures/figure_03_rps_triangle.pdf}
+\caption{The largest-curl triangle on the top-$60$ peak dominance graph. Each edge is labelled with the antisymmetric weight $w$, oriented from the lexicographically smaller vertex to the larger. The signed sum around the triangle is the curl on the triangle, the part of the local data that no choice of vertex potential can explain.}
+\label{fig:triangle}
+\end{figure}
+
+On the real data, the largest-curl triangle on the top-$60$ peak graph involves Larry Bird, Julius Erving, and Mark Aguirre, with $|w(a, b) - w(a, c) + w(b, c)| \approx 2.5$; Aguirre's prime overlaps both Bird's and Erving's, but the per-PER differential is not transitive across the three. The curl component absorbs this kind of local obstruction without disturbing the global ranking $s$.
+
+\subsection{Harmonic: irreducible cycles}
+
+A flow that has zero divergence at every vertex (the inflow at $v$ equals the outflow at $v$) and zero curl on every triangle is \emph{harmonic}. If the graph were a tree there would be no harmonic flows; harmonic flows live on cycles of length four or more that are not the boundary of a $2$-chain in the simplicial complex spanned by the graph's triangles. Concretely, if the graph contains an induced $4$-cycle $a$-$b$-$c$-$d$-$a$ (so the diagonals $(a, c)$ and $(b, d)$ are \emph{absent} from $E$), the cyclic flow that traverses the cycle has nonzero harmonic component.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=3.2in]{figures/figure_04_harmonic_4_cycle.pdf}
+\caption{An induced $4$-cycle of Hall of Fame players whose pairwise peak dominance is globally cyclic but locally acyclic. Built on a Hall-of-Fame-only subgraph without bridge-chained edges so that the diagonals are not artificially filled in. The signed sum of $w$ around the cycle is the harmonic mass on that cycle. No vertex potential and no triangle correction can resolve this signal.}
+\label{fig:4cycle}
+\end{figure}
+
+On the real peak data, the largest-harmonic-mass induced $4$-cycle on the Hall-of-Fame subgraph (without bridge-chained edges, which would otherwise fill in the diagonals) is Tiny Archibald $\to$ Dennis Johnson $\to$ Louie Dampier $\to$ Bob McAdoo $\to$ Tiny Archibald, with harmonic mass $+1.38$. Every triangle inside the cycle is missing because the four players' primes do not all pairwise overlap, so the local triangle-curl operator cannot see the cyclic signal, but the cycle exists and is positive.
+
+\section{Measuring the irrationality of the GOAT debate}
+\label{sec:irrationality}
+
+We now collect the three components into the article's headline scalar. Let
+\[
+\|x\|_M^2 \;=\; \sum_{e \in E} m_e \, x_e^2
+\]
+be the mass-weighted squared norm. By Pythagoras in the mass-weighted inner product,
+\[
+\|w\|_M^2 \;=\; \|B_1^T s\|_M^2 + \|B_2 \varphi\|_M^2 + \|h\|_M^2.
+\]
+
+\begin{definition}
+The \emph{irrationality index} of an edge flow $w$ on the graph $G$ with edge masses $M$ is
+\[
+I_H(w) \;=\; \frac{\|h\|_M^2}{\|w\|_M^2}.
+\]
+\end{definition}
+
+$I_H$ is the proportion of $\|w\|_M^2$ that lives in the harmonic subspace: the part of the dominance signal that no vertex potential and no triangle correction can resolve. The complementary quantities are the \emph{cyclicity index} $I_C = \|B_2 \varphi\|_M^2 / \|w\|_M^2$ and the \emph{rankable fraction} $I_G = 1 - I_H - I_C$. The same quantity is computed by Xu et al.~\cite{Xu2012}, who call it $P_h$ in a video-quality-assessment setting; our contribution is the GOAT-debate framing and the structural property below.
+
+\subsection{Affine invariance, but not monotone invariance}
+
+\begin{proposition}
+For any $a > 0$, $I_H(a w) = I_H(w)$.
+\end{proposition}
+
+\begin{proof}
+Multiplying $w$ by a positive scalar multiplies each component by the same scalar (the decomposition is linear in $w$), so $\|h\|_M^2$ and $\|w\|_M^2$ each pick up a factor of $a^2$, and their ratio is unchanged.
+\end{proof}
+
+What $I_H$ is \emph{not} invariant under is more interesting. Under $w \mapsto \operatorname{sign}(w) \cdot |w|^p$ for $p \neq 1$, which preserves edge signs and rank order of $|w|$ but rescales large versus small edges nonlinearly, $I_H$ changes (on the five-vertex graph with one induced $4$-cycle and one triangle the change exceeds $10^{-6}$ at $p = 2$). So $I_H$ depends on the linear structure of the dominance signal, not just on the rank order of edge magnitudes; this is what justifies treating it as a structural feature of the data rather than a property of an ordering.
+
+\subsection{The numbers}
+
+On the real data, the dominance signal is the per-season percentile of Hollinger's Player Efficiency Rating, summed across shared seasons and weighted by minutes, as constructed in Section~\ref{sec:graph}. The decomposition produces
+\[
+I_H^{\text{peak}} = 0.00167, \qquad I_C^{\text{peak}} = 0.12943, \qquad I_G^{\text{peak}} = 0.86890,
+\]
+\[
+I_H^{\text{career}} = 0.00407, \qquad I_C^{\text{career}} = 0.11412, \qquad I_G^{\text{career}} = 0.88181.
+\]
+Both indices are small: the harmonic share is under half a percent of $\|w\|_M^2$ on each graph, so the GOAT debate at the all-time level is overwhelmingly rankable. The career index is reliably larger than the peak index; aggregating across longer time horizons accumulates more cyclic noise.
+
+\subsection{Robustness across dominance signals}
+
+The article's claim that $I_H$ is a structural feature of the debate is empirically supported by re-running the entire pipeline with PER replaced by each of three other impact stats:
+\[
+\begin{array}{l|ccc}
+\text{Signal} & I_H^{\text{peak}} & I_H^{\text{career}} & I_G^{\text{career}} \\ \hline
+\text{PER}    & 0.00167 & 0.00407 & 0.882 \\
+\text{WS}     & 0.00241 & 0.00462 & 0.855 \\
+\text{VORP}   & 0.00216 & 0.00406 & 0.858 \\
+\text{PTS}    & 0.00164 & 0.00451 & 0.889 \\
+\end{array}
+\]
+$I_H$ stays in a narrow band ($0.0016$ to $0.0046$) on every choice and the qualitative finding $I_H^{\text{career}} > I_H^{\text{peak}}$ holds on all four. Meanwhile the implied top-$25$ lists, as we noted in Section~1, agree at only the $0.26$ to $0.73$ Spearman level: $I_H$ is robust to a research-art choice that the named top-$25$ is acutely sensitive to.
+
+\subsection{Tran's theorem, observed}
+
+Running PageRank \cite{Massey1997} and the tropical (max-plus) eigenvector \cite{CuninghameGreen1962, Tran2013} on the same $G_{\text{career}}$ produces top-$50$ lists that disagree with HodgeRank on many positions; Figure~\ref{fig:method} plots the HodgeRank-versus-PageRank disagreement. Even after committing to a single dominance signal and a single temporal window, the choice of ranking method moves the top-$25$ by several positions.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=4.0in]{figures/figure_06_method_disagreement.pdf}
+\caption{HodgeRank rank versus PageRank rank for the top $50$ players on the career graph. The diagonal is the agreement curve. Off-diagonal deviations concentrate where the harmonic signal is strong; the most labelled players are the same ones that show up off-diagonal on the dimension-disagreement plot (Figure~\ref{fig:dim}).}
+\label{fig:method}
+\end{figure}
+
+\section{Application to 75 years of NBA data}
+\label{sec:application}
+
+\subsection{Top-25 lists}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=4.4in]{figures/figure_05_top25_both.pdf}
+\caption{Top-$25$ HodgeRank potentials on $G_{\text{peak}}$ (left) and $G_{\text{career}}$ (right). Same machinery, two temporal windows, two visibly different lists.}
+\label{fig:top25}
+\end{figure}
+
+Figure~\ref{fig:top25} gives the top-$25$ HodgeRank lists on both graphs. Peak: Wilt Chamberlain, Michael Jordan, Larry Bird, David Robinson, Charles Barkley, Karl Malone, Kevin Garnett, LeBron James, Kevin Durant, Kareem Abdul-Jabbar. Career: LeBron James, Chris Paul, Shaquille O'Neal, Anthony Davis, Kevin Durant, Dwyane Wade, Nikola Joki\'c, Tim Duncan, Charles Barkley, Luka Don\v{c}i\'c. LeBron James is on both top-$10$ lists; his career rank is first, his peak rank is eighth.
+
+\subsection{Irrationality over time}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=4.4in]{figures/figure_07_irrationality_over_time.pdf}
+\caption{Irrationality index $I_H$ restricted to a sliding $20$-year window centred at year $y$, for $G_{\text{peak}}$ (solid, circles) and $G_{\text{career}}$ (dashed, squares). The career index is consistently larger than the peak index; both indices rise during periods of league expansion and tighten during periods of stable rosters.}
+\label{fig:overtime}
+\end{figure}
+
+Restricting $V$ to players whose career midpoint falls inside a sliding $20$-year window, we compute $I_H^{\text{peak}}$ and $I_H^{\text{career}}$ inside each window (Figure~\ref{fig:overtime}). The career index is uniformly larger across all windows, repeating the all-time finding inside each era; the shape (low $I_H$ in stable-roster decades, higher during expansion eras) suggests $I_H$ also measures roster heterogeneity, not just cyclicity.
+
+\subsection{Cross-method correlations}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=4.4in]{figures/figure_08_correlation_heatmap.pdf}
+\caption{Spearman correlation heatmap on the top-$100$ players by career HodgeRank. Cells compare the six HodgeRank/PageRank/Tropical scores on the two graphs against four classical career totals. HodgeRank-peak and HodgeRank-career correlate at about $0.86$: the same machinery applied to two different temporal windows already disagrees in a measurable way.}
+\label{fig:heatmap}
+\end{figure}
+
+Figure~\ref{fig:heatmap} cross-correlates the six (method, graph) HodgeRank, PageRank, and tropical scores with classical career totals. Peak-vs-career HodgeRank correlates at $0.86$: the dimension-disagreement axis on real data.
+
+\subsection{The headline image: dimension disagreement}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=4.6in]{figures/figure_09_dimension_disagreement.pdf}
+\caption{Each point is a player whose name appears in the top $50$ of either the peak or the career ranking. The $x$-coordinate is his peak HodgeRank rank (lower is better), the $y$-coordinate is his career rank. Consensus players (circles, solid) lie near the diagonal. Peak-heavy players (triangles, hollow) lie above the diagonal; longevity-heavy players (squares, hollow) lie below. Several archetypes are labelled.}
+\label{fig:dim}
+\end{figure}
+
+Figure~\ref{fig:dim} is the article's most informative single image: the scatter of $(\text{rank}_{\text{peak}}, \text{rank}_{\text{career}})$ for every player in the top $50$ union of the two rankings. Players on the diagonal are dominant on both axes; above-diagonal players are peak-heavy, below-diagonal are longevity-heavy.
+
+\medskip\noindent\textit{Consensus} (small disagreement, both ranks high): Charles Barkley ($4$ peak, $8$ career), Kevin Durant ($8$, $4$), Magic Johnson ($11$, $11$), with LeBron James ($8$, $1$) and Michael Jordan ($1$, $17$) just off the diagonal.
+
+\medskip\noindent\textit{Peak-heavy}: Wilt Chamberlain ranks first on the peak graph and $169$th on the career graph; his $1962$ PER is the highest single season in league history, but his career sum trails his peak by an enormous margin. Kareem Abdul-Jabbar ($9$, $107$), Larry Bird ($2$, $42$), and Kevin Garnett ($6$, $31$) follow the same pattern in less extreme form.
+
+\medskip\noindent\textit{Longevity-heavy}: Chris Paul ($21$ peak, $1$ career), Luka Don\v{c}i\'c ($38$, $9$), and Joel Embiid ($31$, $10$) gain dramatically on the career axis. Blake Griffin ($55$, $18$) and Kevin Love ($54$, $23$) are extreme cases.
+
+The named taxonomy is not the article's contribution, but the structural separation into consensus / peak-heavy / longevity-heavy is robust across the four dominance signals.
+
+\subsection{Prime-window robustness}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=4.0in]{figures/figure_10_prime_window_robustness.pdf}
+\caption{Peak top-$25$ lists under three different definitions of the prime window: $3$, $5$, and $7$ contiguous seasons. The top $5$ is stable; the middle band moves by several positions.}
+\label{fig:window}
+\end{figure}
+
+The most obvious parameter sensitivity is the choice of prime-window length. Figure~\ref{fig:window} shows the peak top-$25$ for window lengths $3$, $5$, and $7$. The top five (Chamberlain, Jordan, Bird, Robinson, Barkley) is stable; the middle band moves by several positions. The article's structural conclusions do not depend on the window length, but specific named rankings do.
+
+\section{Resources and questions for future investigation}
+
+The data, figures, and code are at \url{https://github.com/csw-research/hodge-goat}; the pipeline is roughly $2000$ lines of Python with a full pytest suite. The findings are intended to suggest further work, not to close the GOAT debate.
+
+\begin{itemize}
+  \item The same construction applies to the WNBA, NCAA Division I basketball, and international competitions. How does $I_H$ change with league size, season length, and roster stability?
+  \item We showed $I_H$ stays in a narrow band across four impact stats. What is the dependence on a more radical edge-weight construction (e.g., the signature transform of head-to-head trajectories)?
+  \item The graph-Hodge decomposition extends to a hierarchy on simplicial complexes with $3$-cliques, $4$-cliques, and higher; what does the $2$-form structure tell us \cite{Lim2020}?
+  \item Kemeny ranking \cite{Kemeny1959} is NP-hard. Is a large value of $I_H$ a witness for computational hardness of the Kemeny-optimal ranking?
+  \item Bootstrap resampling of player-seasons would put confidence intervals on the top-$10$ HodgeRank ranks: how stable is each top $10$?
+  \item There is a one-parameter family interpolating between $G_{\text{peak}}$ and $G_{\text{career}}$ via $\lambda \in [0, 1]$. As $\lambda$ varies, the dimension-disagreement plot deforms continuously; is there a phase transition?
+  \item PER is known to undercount defensive impact, which pushes Bill Russell out of our top $100$. What happens if the dominance signal is replaced by a defensive-only stat (DBPM, DWS/48), or by an offensive-defensive hybrid?
+\end{itemize}
 
 \bibliographystyle{vancouver}
 \bibliography{refs}
 
 \begin{abstract}
-We apply the discrete Hodge decomposition of Jiang, Lim, Yao, and Ye to NBA player comparison across $75$ years of league history. The pairwise dominance graph is built twice on the same $444$-player vertex set, once from each player's prime five-season window and once from his full career, with chained-overlap edges bridging non-contemporary pairs. The harmonic component of each edge flow, normalized to $[0, 1]$, gives a scalar $I_H$ we call the \emph{irrationality index} of the corresponding debate: the portion no ranking method can resolve. On the real data we measure $I_H^{\text{peak}} = 0.0017$ and $I_H^{\text{career}} = 0.0041$, both small but with the career index reliably larger; both indices remain in the same range when the dominance stat is varied across PER, Win Shares, VORP, and total points, so the irrationality index is a structural feature of the debate rather than an artifact of metric choice. The disagreement between peak and career HodgeRank, visualized as a scatter of $(\text{rank}_{\text{peak}}, \text{rank}_{\text{career}})$, separates basketball's consensus immortals from its peak-heavy and longevity-heavy archetypes. Tran's theorem on arbitrarily different pairwise rankings is observed empirically on the real graph; we name the most prominent rock-paper-scissors triangles and irreducible four-cycles.
+We apply the discrete Hodge decomposition to NBA player comparison across $75$ years of league history. A pairwise dominance graph is built twice on the same $444$-player vertex set, once from each player's prime five-season window and once from his full career, with chained-overlap edges bridging non-contemporary pairs. The harmonic component of each edge flow gives a scalar $I_H$ we call the \emph{irrationality index} of the debate: the portion no ranking method can resolve. We measure $I_H^{\text{peak}} = 0.0017$ and $I_H^{\text{career}} = 0.0041$, both small but with the career index reliably larger, and both stable when the dominance stat is varied across PER, Win Shares, VORP, and total points. The disagreement between peak and career HodgeRank separates basketball's consensus immortals from its peak-heavy and longevity-heavy archetypes; Tran's theorem on arbitrarily different pairwise rankings is observed empirically on the real graph.
 \end{abstract}
 
 \begin{biog}
