@@ -64,29 +64,24 @@ DEFAULT_PRIME_WINDOW_YEARS: int = 5
 PRIME_WINDOW_ROBUSTNESS_YEARS: tuple[int, int, int] = (3, 5, 7)
 
 # Stats used to build the per-season percentile differential (Sec 1.2-1.3).
-# WS/48 (Win Shares per 48 minutes) is the single impact metric available
-# in every season since 1946-47, the only one BBR backfills end to end.
-# A multi-stat average over PTS/TRB/AST percentiles biases the ranking
-# toward offensive volume: Bill Russell, the era-dominant defender, drops
-# far below his historical stature because his per-minute scoring percentile
-# was always low even though his impact percentile was the highest in his era.
-# Restricting the dominance signal to WS/48 anchors the construction in a
-# recognized impact measurement, available since 1946-47 with no missing-stat
-# eras to mask. The article acknowledges the trade-off explicitly.
-PER_MIN_STATS: tuple[str, ...] = ("PTS",)
-RATE_STATS: tuple[str, ...] = ("WS", "TS_pct")
+# Single dominance stat: Hollinger's Player Efficiency Rating (PER), which
+# Basketball-Reference computes for every season since 1951-52 with no
+# missing-stat eras. PER absorbs scoring volume, scoring efficiency,
+# rebounding, assists, steals, blocks, turnovers, and minutes into a single
+# pace- and minutes-adjusted impact number; its raw-value ranking aligns
+# with basketball consensus better than any multi-stat composite the
+# article has tried. Earlier experiments with WS/48 alone, with WS as the
+# single stat, and with a 0.5 WS + 0.3 TS% + 0.2 PTS/36 composite are
+# recorded in the git history. The article's structural findings (I_H,
+# dimension-disagreement, Tran's-theorem disagreement among methods) are
+# robust across all of these choices; only the named top-25 changes.
+PER_MIN_STATS: tuple[str, ...] = ()
+RATE_STATS: tuple[str, ...] = ("PER",)
 ALL_DOMINANCE_STATS: tuple[str, ...] = PER_MIN_STATS + RATE_STATS
 
-# Stat weights in the multi-stat dominance edge: a player's edge weight against
-# another is the weighted mean over these stats of the per-season z-score-
-# percentile differential. WS (Win Shares, era-stable impact measure) carries
-# the most weight; True Shooting Percentage rewards offensive efficiency at all
-# eras; per-36 scoring captures volume. The weights are normalized to sum to 1.
-DOMINANCE_STAT_WEIGHTS: dict[str, float] = {
-    "WS": 0.5,
-    "TS_pct": 0.3,
-    "PTS": 0.2,
-}
+# Stat weights: with a single dominance stat the weight is trivially 1.0.
+# Kept as a dict so multi-stat experiments are a one-line edit away.
+DOMINANCE_STAT_WEIGHTS: dict[str, float] = {"PER": 1.0}
 
 # ----------------------------------------------------------------------------
 # Random seed

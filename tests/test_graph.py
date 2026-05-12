@@ -103,7 +103,7 @@ def test_two_graph_pipeline_separates_peak_from_career() -> None:
         rows.append(_make_row("FILLER_E2B", s, pts_per36=18.0, vorp=1.0))
 
     df = pd.DataFrame(rows)
-    pct = build_percentile_frame(df)
+    pct = build_percentile_frame(df, stats=("PTS",))
 
     peak = build_graph(pct, prime_window(5), stats=("PTS",))
     career = build_graph(pct, full_career_window, stats=("PTS",))

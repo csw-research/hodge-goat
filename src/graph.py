@@ -126,21 +126,37 @@ def _build_direct_matrices(
     windowed: pd.DataFrame,
     vertices: tuple[str, ...],
     stats: tuple[str, ...],
+    *,
+    aggregation: str = "sum",
+    sum_scale: float = 1000.0,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return (D, M) with direct dominance and mass for every (i, j) pair.
 
-    D[i, j] is the minutes-weighted-across-seasons, stat-weighted-across-stats
-    differential of per-season z-score-percentiles. Per stat x, the
-    contribution to a pair (i, j) in a shared season is
+    Per shared season ``s``, the per-stat per-pair contribution is
 
-        DOMINANCE_STAT_WEIGHTS[x] * (pct_{i, x} - pct_{j, x})
+        DOMINANCE_STAT_WEIGHTS[x] * (pct_{i, x, s} - pct_{j, x, s})
+                                  * min(MP_{i, s}, MP_{j, s})
 
     summed across stats present for both players (with the stat weights
     renormalized within each (i, j, season) cell to the subset of stats both
-    players have valid data for, so missing-stat eras do not distort the
-    differential).
+    players have valid data for).
 
-    M[i, j] = sum over shared seasons of min(MP_i, MP_j).
+    Cross-season aggregation depends on ``aggregation``:
+
+        - ``"sum"`` (default): D is the **summed** minutes-weighted
+          differential, divided by ``sum_scale`` (default 1000 minutes) so
+          edge magnitudes stay O(1). A player with twice as many high-PER
+          seasons against the same opponent at the same per-season gap
+          gets twice the edge weight; this is the longevity-counts variant
+          that makes the career graph reward total impact rather than
+          mean per-season impact.
+        - ``"mean"``: D is the minutes-weighted **mean** differential
+          across shared seasons (the article's original variant); pure
+          per-season percentile information, longevity neither rewarded
+          nor penalized.
+
+    M[i, j] is always the total overlap minutes summed across shared
+    seasons; consumed by the weighted HodgeRank solve as evidence weight.
     """
     n = len(vertices)
     vidx = {v: k for k, v in enumerate(vertices)}
@@ -149,7 +165,6 @@ def _build_direct_matrices(
     stats_present = [s for s, c in zip(stats, pct_cols) if c in windowed.columns]
     if not pct_cols_present:
         return np.zeros((n, n)), np.zeros((n, n))
-    # Stat weights aligned to the columns actually present.
     raw_weights = np.array(
         [DOMINANCE_STAT_WEIGHTS.get(s, 1.0) for s in stats_present], dtype=float
     )
@@ -164,7 +179,7 @@ def _build_direct_matrices(
     for _, season_rows in rows.groupby("season"):
         if len(season_rows) < 2:
             continue
-        pct = season_rows[pct_cols_present].to_numpy(dtype=float)  # (k, S)
+        pct = season_rows[pct_cols_present].to_numpy(dtype=float)
         valid = ~np.isnan(pct)
         mp = season_rows["__mp"].to_numpy(dtype=float)
         idx = season_rows["__vidx"].to_numpy(dtype=int)
@@ -172,9 +187,6 @@ def _build_direct_matrices(
         if k < 2:
             continue
         pct_clean = np.where(valid, pct, 0.0)
-        # diff_sum[i, j] = sum_x w_x * (pct_i - pct_j) * valid[i, x] * valid[j, x]
-        # weight_sum[i, j] = sum_x w_x * valid[i, x] * valid[j, x]
-        # mean_diff[i, j] = diff_sum / weight_sum (per pair, renormalized).
         diff_sum = np.zeros((k, k), dtype=float)
         weight_sum = np.zeros((k, k), dtype=float)
         for x in range(pct.shape[1]):
@@ -185,18 +197,23 @@ def _build_direct_matrices(
             diff_sum += w_x * both * (p_x[:, None] - p_x[None, :])
             weight_sum += w_x * both
         with np.errstate(invalid="ignore", divide="ignore"):
-            mean_diff = np.where(weight_sum > 0, diff_sum / weight_sum, 0.0)
+            stat_mean_diff = np.where(weight_sum > 0, diff_sum / weight_sum, 0.0)
         mp_pair = np.minimum(mp[:, None], mp[None, :])
         has_data = weight_sum > 0
-        weighted = mean_diff * mp_pair * has_data
+        weighted = stat_mean_diff * mp_pair * has_data
         weight_only = mp_pair * has_data
         np.add.at(sum_weighted_diff, (idx[:, None], idx[None, :]), weighted)
         np.add.at(sum_weight, (idx[:, None], idx[None, :]), weight_only)
 
     np.fill_diagonal(sum_weighted_diff, 0.0)
     np.fill_diagonal(sum_weight, 0.0)
-    with np.errstate(invalid="ignore", divide="ignore"):
-        D = np.where(sum_weight > 0, sum_weighted_diff / sum_weight, 0.0)
+    if aggregation == "sum":
+        D = sum_weighted_diff / float(sum_scale)
+    elif aggregation == "mean":
+        with np.errstate(invalid="ignore", divide="ignore"):
+            D = np.where(sum_weight > 0, sum_weighted_diff / sum_weight, 0.0)
+    else:
+        raise ValueError(f"unknown aggregation {aggregation!r}")
     return D, sum_weight
 
 

@@ -146,7 +146,11 @@ def add_percentile_columns(
 # ----------------------------------------------------------------------------
 # Convenience: build the percentile frame used by graph.py
 # ----------------------------------------------------------------------------
-def build_percentile_frame(player_seasons: pd.DataFrame) -> pd.DataFrame:
+def build_percentile_frame(
+    player_seasons: pd.DataFrame,
+    *,
+    stats: tuple[str, ...] = ALL_DOMINANCE_STATS,
+) -> pd.DataFrame:
     """End-to-end: per-36 columns, then per-season percentiles, then return frame.
 
     The returned frame has all original columns plus the per-36 and ``pct_*``
@@ -155,7 +159,7 @@ def build_percentile_frame(player_seasons: pd.DataFrame) -> pd.DataFrame:
     the ``pct_*`` columns.
     """
     df = add_per_min_columns(player_seasons)
-    df = add_percentile_columns(df)
+    df = add_percentile_columns(df, stats=stats)
     return df
 
 
