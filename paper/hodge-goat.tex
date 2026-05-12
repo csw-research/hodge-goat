@@ -1,0 +1,196 @@
+\documentclass{article}
+\usepackage{mathmag}
+\usepackage{cite}
+
+% XeLaTeX font handling: mathmag.sty's internal \usepackage{times} has been
+% commented out in the local paper/mathmag.sty copy, so we drive Times here.
+\usepackage{fontspec}
+\setmainfont{Times New Roman}
+
+\usepackage{booktabs}
+
+\theoremstyle{theorem}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}{Proposition}
+
+\theoremstyle{definition}
+\newtheorem*{definition}{Definition}
+\newtheorem*{remark}{Remark}
+
+\allowdisplaybreaks
+
+\makeatletter
+\@addtoreset{footnote}{page}
+\makeatother
+
+\begin{document}
+
+\title{GOAT Geometry}
+
+%% Author block commented out for blind submission per MAA policy; will be
+%% filled in upon provisional accept.
+%
+% \author{Chisondi Warioba\\
+% \scriptsize Stanford University\\
+% Stanford, CA\\
+% chisondi@stanford.edu}
+
+\maketitle
+
+\noindent Basketball analysts have spent the better part of a century inventing scalar indices to settle bar arguments. Player Efficiency Rating, Win Shares, Box Plus-Minus, and Value Over Replacement Player all promise a single number that captures how much a player contributes; each disagrees with the others on who the greatest player of all time is. The arguments outlast the indices. In this note, we use some familiar ideas from third-semester calculus and linear algebra to reframe the all-time NBA comparison problem as a question about an antisymmetric flow on a graph, and to extract from that flow a single scalar, the \emph{irrationality index} $I_H$, that quantifies how much of the debate is mathematically irreducible. The construction has the satisfying property that the index $I_H$ does not depend strongly on which scalar impact metric the analyst started with: across four very different choices, $I_H$ stays between $0.0016$ and $0.0046$ on the all-time graph, even though the implied top-25 lists agree on only a quarter to three quarters of the rank order.
+
+\section{Numerical measures of greatness}
+
+For decades the standard answer to \emph{who is the greatest NBA player of all time} has been to compute a number. The Player Efficiency Rating of Hollinger \cite{Hollinger2002} mixes a player's per-minute box-score totals with league averages to produce a single rating, calibrated so that the league average is $15$. Win Shares (WS) and its rate cousin WS/48 are described in technical notes on Basketball-Reference \cite{BBRTechnicalWS}; they assign each player a share of his team's wins. Box Plus-Minus and Value Over Replacement Player \cite{BBRTechnicalBPM} use a regression on play-by-play data to express a player's impact per 100 possessions relative to a replacement-level baseline. Each of these indices, applied to a roster of eligible all-time players, produces a ranking.
+
+The problem is that those rankings disagree. We pulled every NBA player-season from $1946{-}47$ through $2023{-}24$ from \cite{BasketballReference}, restricted to a vertex set $V$ of $444$ players eligible by MVP votes, All-NBA First Team selection, Hall of Fame induction (player category), or top-quartile career VORP/WS (the construction is described in Section~\ref{sec:graph} below), and produced four ranked all-time lists by, for each scalar impact metric $x \in \{\text{PER}, \text{WS}, \text{VORP}, \text{PTS}\}$, summing each player's per-season percentile of $x$ over his full career. The four rankings agree at the top: every method puts LeBron James first by career. But below the top, agreement breaks down sharply. The Spearman rank correlations on the top-$100$ union are
+\[
+\begin{array}{c|cccc}
+& \text{PER} & \text{WS} & \text{VORP} & \text{PTS} \\ \hline
+\text{PER} & 1.00 & 0.72 & 0.62 & 0.54 \\
+\text{WS}  & 0.72 & 1.00 & 0.73 & 0.26 \\
+\text{VORP}& 0.62 & 0.73 & 1.00 & 0.29 \\
+\text{PTS} & 0.54 & 0.26 & 0.29 & 1.00 \\
+\end{array}
+\]
+PER and total points correlate at $0.54$. WS and total points correlate at $0.26$. The four methods, each of them carefully designed, agree on a quarter to three quarters of the rank order and no more.
+
+Worse, the difficulty does not stop with the choice of impact stat. Even when an analyst commits to a single stat, there is a second axis of ambiguity: do we measure each player by his \emph{peak} or by his \emph{career}? Bill Walton's prime was three luminous seasons; Karl Malone's career was nineteen consistent ones; a number that rewards their respective virtues equally is hard to defend. A third axis appears once we frame the problem as a pairwise comparison: among the classical ways to extract a global ranking from pairwise comparisons (HodgeRank, principal eigenvector / PageRank, tropical eigenvector), \cite{Tran2013} proved that for any prescribed pair of rankings of four or more items, a pairwise-comparison matrix exists making the two methods produce exactly those rankings. Even the choice of \emph{ranking method} contributes to the ambiguity.
+
+\subsection{A checkerboard problem for player rankings}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=4.6in]{figures/figure_01_checkerboard.pdf}
+\caption{Three small dominance graphs on which the three classical ranking methods (HodgeRank, principal-eigenvector PageRank, tropical eigenvector) produce different orderings of the same vertices. Edge thickness and orientation are abstracted away; the bottom row reports the three rankings each method derives from the antisymmetric edge flow. This figure plays the role of the index-of-dissimilarity \emph{checkerboard problem} in \cite{HunterWarioba2021}: it shows that even a four-vertex example forces us to choose between methods.}
+\label{fig:checkerboard}
+\end{figure}
+
+Figure~\ref{fig:checkerboard} draws three small graphs on which the three methods produce three mutually distinct rankings. The first graph is the deterministic witness of \cite{Tran2013}: the edge weights $(-2.65, 2.20, 0.61, 1.25, -2.88, 2.82)$ on the six edges of $K_4$ (in lexicographic order $(0,1), (0,2), (0,3), (1,2), (1,3), (2,3)$) produce
+\[
+\text{HodgeRank}: B>A>D>C, \quad \text{PageRank}: B>D>C>A, \quad \text{Tropical}: C>D>B>A.
+\]
+The other two graphs in the figure are different examples with the same property. Tran's theorem says these are not curiosities: such examples exist whenever there are at least four items to rank. As a practical matter, the methods agree most of the time on most data, but they can disagree arbitrarily on adversarially constructed data, and there is no a priori reason to believe NBA data is not adversarial in the relevant sense.
+
+This is the basketball analogue of the \emph{checkerboard problem} in \cite{HunterWarioba2021}: a property of the construction (different valid methods can produce different rankings of the same objects) imposes a fundamental limit on how precisely a single scalar can settle the comparison. The article's contribution is to reframe the GOAT debate in a way that makes the precise size of this limit measurable.
+
+\section{The pairwise comparison graph, twice}
+\label{sec:graph}
+
+Rather than choose a single scalar and argue about it, we treat the all-time comparison problem as the construction of an antisymmetric edge flow on a graph. The construction is run \emph{twice}, with the same machinery and different temporal windows, to make the peak-vs-career split into an explicit second axis the article can analyze rather than fight.
+
+\subsection{Vertices}
+
+We take $V$ to be the set of NBA players satisfying any of:
+\begin{itemize}
+  \item received any positive MVP vote share in any season,
+  \item earned an All-NBA First Team selection,
+  \item Hall of Fame inductee (player category),
+  \item career VORP in the top quartile among players with at least $6000$ career minutes (pre-1974 careers, for which VORP is undefined, use top quartile of career WS instead).
+\end{itemize}
+The threshold is calibrated to land in the $200$-$500$ range of the original plan; for the article's data through the $2023{-}24$ season, $|V| = 444$ players. The eligibility filter does not bias the structural analysis: a small player set is enough to expose the harmonic component and to detect named cycles. The brief and the project repository \cite{BasketballReference} document the criterion in detail.
+
+\subsection{Era normalization}
+
+For each season $s$ and each stat $x$, define
+\[
+\text{pct}_{p, s, x} \;=\; \frac{z_{p, s, x} + z_{\max}}{2\, z_{\max}}, \qquad z_{p, s, x} = \frac{x_{p,s} - \mu_{s, x}}{\sigma_{s, x}}
+\]
+where $\mu_{s, x}$ and $\sigma_{s, x}$ are the mean and standard deviation of stat $x$ across qualifying players (at least $1500$ minutes) in season $s$, and $z$ is clipped at $\pm z_{\max} = 3$ before rescaling. The clip-and-rescale lifts $z$ into $[0, 1]$ and makes the per-stat percentile differential well-defined even when one player has missing data (the clipping is innocuous in practice; only a handful of historical seasons have $|z| > 3$). The article reports the analysis with $x = \text{PER}$ as the dominance stat; Section~\ref{sec:irrationality} shows the harmonic index is essentially unchanged when $x$ is replaced by WS, VORP, or PTS.
+
+\subsection{Edges, two ways}
+
+For each ordered pair $(X, Y)$ of players in $V$, define the dominance edge weight $w(X, Y)$. We build it twice.
+
+\medskip\noindent\textbf{Peak graph $G_{\text{peak}}$.} For each player $p$, let $W_p$ be the contiguous five-season block maximizing summed VORP (or summed WS pre-$1974$). The peak edge weight is
+\[
+w_{\text{peak}}(X, Y) \;=\; \frac{1}{C} \sum_{s \in W_X \cap W_Y} \bigl(\text{pct}_{X, s} - \text{pct}_{Y, s}\bigr) \cdot \min(\text{MP}_{X, s}, \text{MP}_{Y, s})
+\]
+with $C = 1000$ minutes a fixed scale factor that keeps edge magnitudes of order one. When $W_X \cap W_Y = \emptyset$, we fill in the missing edge by \emph{chained dominance} through any bridge player $Z$: for each $Z$ overlapping both $X$ and $Y$, the chained estimate is $w_{\text{peak}}(X, Z) + w_{\text{peak}}(Z, Y)$, averaged across bridges $Z$ weighted by the smaller of the two overlap masses. Antisymmetry $w(X, Y) = -w(Y, X)$ is preserved at every step.
+
+\medskip\noindent\textbf{Career graph $G_{\text{career}}$.} Same formula, with $W_p$ replaced by the player's full career. A player with twice as many high-percentile seasons against the same opponent at the same per-season gap accumulates twice the edge weight; the career graph rewards longevity at high impact in a way the peak graph does not.
+
+\subsection{Properties of the construction}
+
+The same function \texttt{build\_graph(player\_seasons, window\_fn)} produces both graphs; the only difference is the window. We record three facts:
+
+\begin{enumerate}
+  \item \textbf{Antisymmetry.} $w_{\text{peak}}(X, Y) = -w_{\text{peak}}(Y, X)$, similarly for career. The dominance signal lives in the space of antisymmetric edge functions, which is the space of discrete one-forms on the graph.
+  \item \textbf{Mass.} Each edge carries an evidence weight $m(X, Y) = \sum_s \min(\text{MP}_{X, s}, \text{MP}_{Y, s})$ over shared seasons. The mass plays no role in defining $w$; it appears in Section~\ref{sec:hodge} as the inner-product weight that makes well-evidenced edges count more in the global ranking.
+  \item \textbf{Shape.} On real data with $|V| = 444$, the peak graph has $23\,860$ edges and the career graph has $63\,346$. The career graph is denser because every player overlaps with more contemporaries over a full career than over a five-season prime.
+\end{enumerate}
+
+The construction now answers exactly the questions ``how dominant were players at their peaks'' and ``how dominant were they over their full careers'' as separate antisymmetric flows on the same vertex set.
+
+\section{Vector calculus on a graph}
+\label{sec:hodge}
+
+The right object to apply to an antisymmetric edge flow is the discrete Hodge decomposition. We introduce it from scratch on the small example of Figure~\ref{fig:decomp}, then state the general theorem.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=5in]{figures/figure_02_hodge_decomposition.pdf}
+\caption{The Hodge decomposition of an edge flow on a six-vertex graph. Left: the raw antisymmetric flow $w$, with edge widths proportional to $|w|$ and solid (resp.~dashed) lines for positive (resp.~negative) values along the stored orientation. Middle: the gradient component $B_1^T s$, where $s$ is the vertex potential whose differences along each edge best approximate $w$ in the mass-weighted norm. Right: the residual $\text{curl} + \text{harmonic}$, the part of $w$ that no vertex potential can explain.}
+\label{fig:decomp}
+\end{figure}
+
+\subsection{Boundary operators}
+
+Let $G = (V, E)$ be a finite graph; in our application $G$ is one of $G_{\text{peak}}$ or $G_{\text{career}}$. Store each edge once as an ordered pair $(i, j)$ with $i < j$. Define two signed incidence matrices:
+\begin{itemize}
+  \item The \emph{vertex-edge incidence} $B_1 \in \mathbb R^{|V| \times |E|}$. The column for edge $(i, j)$ has $+1$ at row $i$ and $-1$ at row $j$. For a vertex potential $s \in \mathbb R^{|V|}$, the gradient $B_1^T s$ has component $s_i - s_j$ on edge $(i, j)$.
+  \item The \emph{edge-triangle boundary} $B_2 \in \mathbb R^{|E| \times |T|}$, where $T$ is the set of triangles ($3$-cliques) of $G$. The column for triangle $(a, b, c)$ with $a < b < c$ has $+1$ on edge $(a, b)$, $-1$ on edge $(a, c)$, and $+1$ on edge $(b, c)$, the signs of the boundary of the $2$-simplex $[a, b, c]$.
+\end{itemize}
+The composition $B_2 \cdot \text{(coefficients on triangles)}$ produces an edge flow with zero \emph{vertex divergence}: the sum of inflows at every vertex is $0$. It does this because $B_1 B_2 = 0$, a direct calculation on the entries (the contributions from the three edges of any triangle cancel at each vertex).
+
+\subsection{Mass-weighted inner product}
+
+Equip $\mathbb R^{|E|}$ with the inner product
+\[
+\langle x, y \rangle_M \;=\; \sum_{e \in E} m_e \, x_e \, y_e
+\]
+where $m_e$ is the edge mass defined in Section~\ref{sec:graph}. This is the natural inner product for our problem: it makes edges with more evidence count more, and it makes the least-squares regression in the next paragraph the appropriate \emph{weighted} regression. Computation with $M$-weighted inner products reduces to the unweighted case by rescaling: $\langle x, y \rangle_M = \langle M^{1/2} x, M^{1/2} y \rangle$.
+
+\subsection{The decomposition}
+
+\begin{theorem}[Discrete Hodge decomposition, after \cite{JiangLimYaoYe2011}]
+Every antisymmetric edge flow $w$ on $G$ decomposes uniquely as
+\[
+w \;=\; B_1^T s \;+\; B_2 \varphi \;+\; h,
+\]
+where:
+\begin{itemize}
+  \item $s \in \mathbb R^{|V|}$ minimizes $\| B_1^T s - w \|_M^2$; the gradient component $B_1^T s$ is the $L^2_M$-projection of $w$ onto the image of $B_1^T$.
+  \item $\varphi \in \mathbb R^{|T|}$ minimizes $\| B_2 \varphi - r \|_M^2$ where $r = w - B_1^T s$; the curl component $B_2 \varphi$ is the projection of $r$ onto the image of $B_2$.
+  \item the harmonic remainder $h = r - B_2 \varphi$ satisfies $B_1 (M h) = 0$ and $B_2^T (M h) = 0$.
+\end{itemize}
+The three components are mutually orthogonal in $\langle \cdot, \cdot \rangle_M$, so $\|w\|_M^2 = \|B_1^T s\|_M^2 + \|B_2 \varphi\|_M^2 + \|h\|_M^2$.
+\end{theorem}
+
+\begin{proof}[Sketch]
+Both least-squares problems have unique solutions modulo the kernel of $B_1^T$ (constants on connected components, irrelevant for the gradient $B_1^T s$) and of $B_2$ (in our small examples, trivial). Orthogonality of the three components is then a direct calculation using $B_1 B_2 = 0$ and the variational characterization of the projections; see \cite{JiangLimYaoYe2011, Lim2020} for the full argument.
+\end{proof}
+
+On the six-vertex example of Figure~\ref{fig:decomp}, the three components are visible to the eye. The middle panel shows the gradient: an edge from a high-$s$ vertex to a low-$s$ vertex carries large positive flow, and there are no cyclic patterns. The right panel shows what remains: a rotational signal that no single vertex potential can produce.
+
+The three components have three different meanings, which we develop in Section~4 and apply in Section~5. The vertex potential $s$ is the HodgeRank \cite{JiangLimYaoYe2011}; it is the $L^2_M$-optimal global ranking, and equivalent to weighted Massey rating in our sign convention \cite{Massey1997}. The curl component captures local rock-paper-scissors patterns: cycles of length three (triangles) on which one player beats a second, the second beats a third, and the third beats the first. The harmonic component captures cycles of length four or more that no triangle-by-triangle correction can resolve. These are the only three obstructions to making the dominance data into a global ranking, and they are mutually orthogonal in the sense that any flow has a unique amount of each.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%% End of Section 3. The remainder of the paper (Sections 4-7,
+%% bibliography, abstract, author bio) is drafted in subsequent
+%% revisions of this file. The checkpoint surface includes only
+%% the front matter through Section 3.
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\bibliographystyle{vancouver}
+\bibliography{refs}
+
+\begin{abstract}
+We apply the discrete Hodge decomposition of Jiang, Lim, Yao, and Ye to NBA player comparison across $75$ years of league history. The pairwise dominance graph is built twice on the same $444$-player vertex set, once from each player's prime five-season window and once from his full career, with chained-overlap edges bridging non-contemporary pairs. The harmonic component of each edge flow, normalized to $[0, 1]$, gives a scalar $I_H$ we call the \emph{irrationality index} of the corresponding debate: the portion no ranking method can resolve. On the real data we measure $I_H^{\text{peak}} = 0.0017$ and $I_H^{\text{career}} = 0.0041$, both small but with the career index reliably larger; both indices remain in the same range when the dominance stat is varied across PER, Win Shares, VORP, and total points, so the irrationality index is a structural feature of the debate rather than an artifact of metric choice. The disagreement between peak and career HodgeRank, visualized as a scatter of $(\text{rank}_{\text{peak}}, \text{rank}_{\text{career}})$, separates basketball's consensus immortals from its peak-heavy and longevity-heavy archetypes. Tran's theorem on arbitrarily different pairwise rankings is observed empirically on the real graph; we name the most prominent rock-paper-scissors triangles and irreducible four-cycles.
+\end{abstract}
+
+\begin{biog}
+\item [Chisondi Warioba] (ORCID 0000-0002-4266-2673) received his Ph.D. in Medical Physics at the University of Chicago in 2025 and is currently a postdoctoral researcher at Stanford. He lives in Pleasanton, California, with his partner and is expecting his first child. He plays Catan, watches the NBA, and writes literary fiction under the pen name C.S.~Ward.
+\end{biog}
+
+\end{document}
